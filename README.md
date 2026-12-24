@@ -10,7 +10,10 @@ Unofficial project, not affiliated with ZTE or WINDTRE.
 ## What you get
 
 - **Internet:** connection state, external IP, connected since, download and upload rate, total traffic
-- **Router:** CPU, memory, last boot, WAN port state and speed
+- **Router:** CPU, memory, last boot, WAN port state and speed, firmware version
+- **Wi-Fi:** 2.4 and 5 GHz state, channel and channel width, guest network state
+- **USB disk:** connected, free space, used percentage
+- **Phone lines:** registered or not (numbers are never stored)
 - **Devices:** how many are connected, over Wi-Fi and by cable
 - **Presence:** one `device_tracker` per device, disabled until you enable the ones you need
 

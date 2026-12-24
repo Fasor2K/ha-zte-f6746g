@@ -9,7 +9,9 @@ def D(t,k,v):
     d=api._cipher(k,v).decryptor();return (d.update(base64.b64decode(t))+d.finalize()).rstrip(b'\0').decode()
 st={}
 def reset():
-    st.clear();st.update(mode='ok',sess=False,n=0,tok='',logouts=0,wifi=[dict(MACAddress='AA:BB:CC:00:00:01',HostName='iPhone',AliasName='',IPAddress='192.168.1.50'),dict(MACAddress='AA:BB:CC:00:00:02',HostName='Shelly',AliasName='Luce',IPAddress='192.168.1.51')],wired=[dict(MACAddress='AA:BB:CC:00:00:03',HostName='',AliasName='',IPAddress='192.168.1.143')])
+    st.clear();st.update(mode='ok',sess=False,n=0,tok='',logouts=0,wifi=[dict(MACAddress='AA:BB:CC:00:00:01',HostName='iPhone',AliasName='',IPAddress='192.168.1.50'),dict(MACAddress='AA:BB:CC:00:00:02',HostName='Shelly',AliasName='Luce',IPAddress='192.168.1.51')],wired=[dict(MACAddress='AA:BB:CC:00:00:03',HostName='',AliasName='',IPAddress='192.168.1.143')],missing=(),tags=[],
+        radio={'mainssid':[dict(Band='2.4GHz',Enable='1',RadioStatus='1',ESSID='rete',Channel='1',ChannelInUsed='1',BandWidthInUsed='40MHz'),dict(Band='5GHz',Enable='1',RadioStatus='1',ESSID='rete',Channel='36',ChannelInUsed='36',BandWidthInUsed='160MHz')],'guestssid':[dict(Band='2.4GHz',Enable='1',RadioStatus='1',ESSID='ospiti'),dict(Band='5GHz',Enable='0',RadioStatus='1',ESSID='ospiti')]},
+        usb={'data':[dict(VolumeName='disco',ParStatus='Mounted',Percentage='17.9')],'diskUsagePercent':'17.9','freeDiskSpace':'382.2 GB','totalCapacity':'465.7 GB'})
 class H(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def log_message(s,*a):pass
@@ -36,7 +38,10 @@ class H(BaseHTTPRequestHandler):
             return s.rep(1,{'loginErrType':'e_invalid_user_pwd'})
         if tag=='logout': st['sess']=False;st['logouts']+=1;return s.rep(0,{})
         if not st['sess']: return s.rep(-1,{})
-        s.rep(0,{'sysinfo':{'CPUUsage':'36','MemoryUsage':'28','UpTime':'837762'},'ethstatus':{'Status':'Up','LinkSpeed':'2500','BytesReceived':'162000000000','BytesSent':'58000000000','MACAddress':'02:00:00:00:00:01'},'home_internet':{'1':{'Status':'x'},'ConnType':'0','UpTime':'837499','ethrxrate':'0bps','ethtxrate':'7.8Kbps','IPAddress':'203.0.113.5'},'networkmap_wirelessclients':st['wifi'],'networkmap_wiredclients':st['wired']}[tag])
+        st['tags'].append(tag)
+        # startenv risponde solo con il suo tipo, come sul router vero.
+        if tag in st['missing'] or (tag=='startenv')!=(q['_type'][0]=='vpHiddenData'): return s.rep(-1000,{'description':'x'})
+        s.rep(0,{'sysinfo':{'CPUUsage':'36','MemoryUsage':'28','UpTime':'837762'},'ethstatus':{'Status':'Up','LinkSpeed':'2500','BytesReceived':'162000000000','BytesSent':'58000000000','MACAddress':'02:00:00:00:00:01'},'home_internet':{'1':{'Status':'x'},'ConnType':'0','UpTime':'837499','ethrxrate':'0bps','ethtxrate':'7.8Kbps','IPAddress':'203.0.113.5'},'networkmap_wirelessclients':st['wifi'],'networkmap_wiredclients':st['wired'],'networkmap_router':st['radio'],'usb_status':st['usb'],'voipmodal':{'line1Enable':'2','line1Number':'0','line1Status':'200','line2Enable':'1','line2Number':'','line2Status':'0','logs':[]},'startenv':{'SoftwareVer':'V3.0.10P2N11','HardwareVer':'ZTEF6746GV3.0'}}[tag])
     def do_GET(s): s.h()
     def do_POST(s): s.h(s.rfile.read(int(s.headers['Content-Length'])).decode())
 def cert(ctx):

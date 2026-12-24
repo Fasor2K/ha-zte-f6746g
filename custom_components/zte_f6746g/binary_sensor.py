@@ -29,6 +29,25 @@ SENSORS = (
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    *(
+        BinarySensorEntityDescription(key=key, translation_key=key)
+        for key in ("wifi_24", "wifi_5", "guest_24", "guest_5")
+    ),
+    BinarySensorEntityDescription(
+        key="usb_disk",
+        translation_key="usb_disk",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    *(
+        BinarySensorEntityDescription(
+            key=key,
+            translation_key=key,
+            device_class=BinarySensorDeviceClass.CONNECTIVITY,
+            entity_category=EntityCategory.DIAGNOSTIC,
+        )
+        for key in ("voip_1", "voip_2")
+    ),
 )
 
 

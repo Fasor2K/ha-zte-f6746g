@@ -51,6 +51,27 @@
       },
       "wan_link": {
         "name": "Porta WAN"
+      },
+      "wifi_24": {
+        "name": "Wi-Fi 2,4 GHz"
+      },
+      "wifi_5": {
+        "name": "Wi-Fi 5 GHz"
+      },
+      "guest_24": {
+        "name": "Rete ospiti 2,4 GHz"
+      },
+      "guest_5": {
+        "name": "Rete ospiti 5 GHz"
+      },
+      "usb_disk": {
+        "name": "Disco USB"
+      },
+      "voip_1": {
+        "name": "Linea telefonica 1"
+      },
+      "voip_2": {
+        "name": "Linea telefonica 2"
       }
     },
     "sensor": {
@@ -92,6 +113,24 @@
       },
       "wan_speed": {
         "name": "Velocità porta WAN"
+      },
+      "wifi_24_channel": {
+        "name": "Canale Wi-Fi 2,4 GHz"
+      },
+      "wifi_5_channel": {
+        "name": "Canale Wi-Fi 5 GHz"
+      },
+      "wifi_24_width": {
+        "name": "Ampiezza canale Wi-Fi 2,4 GHz"
+      },
+      "wifi_5_width": {
+        "name": "Ampiezza canale Wi-Fi 5 GHz"
+      },
+      "usb_free": {
+        "name": "Spazio libero disco USB"
+      },
+      "usb_used": {
+        "name": "Disco USB usato"
       }
     }
   }

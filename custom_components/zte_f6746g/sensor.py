@@ -16,6 +16,7 @@ from homeassistant.const import (
     PERCENTAGE,
     EntityCategory,
     UnitOfDataRate,
+    UnitOfFrequency,
     UnitOfInformation,
 )
 from homeassistant.core import HomeAssistant
@@ -90,6 +91,26 @@ def _time(key: str, value_fn) -> RouterSensorDescription:
     )
 
 
+def _channel(key: str, value_fn) -> RouterSensorDescription:
+    return RouterSensorDescription(
+        key=key,
+        translation_key=key,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=value_fn,
+    )
+
+
+def _width(key: str, value_fn) -> RouterSensorDescription:
+    return RouterSensorDescription(
+        key=key,
+        translation_key=key,
+        device_class=SensorDeviceClass.FREQUENCY,
+        native_unit_of_measurement=UnitOfFrequency.MEGAHERTZ,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=value_fn,
+    )
+
+
 SENSORS = (
     _rate("download", lambda d: d.download),
     _rate("upload", lambda d: d.upload),
@@ -116,6 +137,20 @@ SENSORS = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: d.wan_speed,
     ),
+    _channel("wifi_24_channel", lambda d: d.wifi_24_channel),
+    _channel("wifi_5_channel", lambda d: d.wifi_5_channel),
+    _width("wifi_24_width", lambda d: d.wifi_24_width),
+    _width("wifi_5_width", lambda d: d.wifi_5_width),
+    RouterSensorDescription(
+        key="usb_free",
+        translation_key="usb_free",
+        device_class=SensorDeviceClass.DATA_SIZE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfInformation.GIBIBYTES,
+        suggested_display_precision=1,
+        value_fn=lambda d: d.usb_free,
+    ),
+    _percent("usb_used", lambda d: d.usb_used),
 )
 
 

@@ -18,6 +18,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import (
+    READ_TAGS,
     RouterAuthError,
     RouterBusyError,
     RouterClient,
@@ -37,6 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 type RouterConfigEntry = ConfigEntry[RouterCoordinator]
 
 _RATE = re.compile(r"^\s*([\d.]+)\s*([KMG]?)bps\s*$", re.IGNORECASE)
+_SIZE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([KMGT])B\s*$", re.IGNORECASE)
 _MAC = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 
 
@@ -69,6 +71,21 @@ class RouterData:
     upload: float | None = None
     wireless_count: int = 0
     wired_count: int = 0
+    wifi_24: bool | None = None
+    wifi_24_channel: int | None = None
+    wifi_24_width: int | None = None
+    wifi_5: bool | None = None
+    wifi_5_channel: int | None = None
+    wifi_5_width: int | None = None
+    guest_24: bool | None = None
+    guest_5: bool | None = None
+    usb_disk: bool | None = None
+    usb_free: float | None = None
+    usb_used: float | None = None
+    voip_1: bool | None = None
+    voip_2: bool | None = None
+    firmware: str | None = None
+    hardware: str | None = None
     clients: dict[str, Client] = field(default_factory=dict)
 
 
@@ -90,6 +107,52 @@ def to_kbps(value: Any) -> float | None:
         return None
     factor = {"": 0.001, "K": 1, "M": 1000, "G": 1_000_000}[match[2].upper()]
     return round(number * factor, 3)
+
+
+def to_gib(value: Any) -> float | None:
+    """Converte valori come '382.2 GB': il router usa multipli di 1024."""
+    if not (match := _SIZE.match(str(value))):
+        return None
+    power = "KMGT".index(match[2].upper()) - 2
+    return round(float(match[1]) * 1024.0**power, 3)
+
+
+def to_percent(value: Any) -> float | None:
+    """Converte una percentuale con decimali."""
+    try:
+        return float(str(value).strip().rstrip("%"))
+    except ValueError:
+        return None
+
+
+def _parse_wifi(data: RouterData, wifi: dict[str, Any]) -> None:
+    """Stato delle radio e della rete ospiti. SSID e BSSID non vengono tenuti."""
+    for section, prefix in (("mainssid", "wifi"), ("guestssid", "guest")):
+        rows = wifi.get(section)
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict) or row.get("Enable") in (None, ""):
+                continue
+            band = {"2.4GHz": "24", "5GHz": "5"}.get(str(row.get("Band")))
+            if band is None:
+                continue
+            on = str(row["Enable"]) == "1" and str(row.get("RadioStatus")) == "1"
+            setattr(data, f"{prefix}_{band}", on)
+            if on and prefix == "wifi":
+                width = str(row.get("BandWidthInUsed")).removesuffix("MHz")
+                setattr(data, f"wifi_{band}_channel", to_int(row.get("ChannelInUsed")))
+                setattr(data, f"wifi_{band}_width", to_int(width))
+
+
+def _parse_usb(data: RouterData, usb: dict[str, Any]) -> None:
+    """Disco USB: lo spazio ha senso solo se e' montato."""
+    if not isinstance(rows := usb.get("data"), list):
+        return
+    data.usb_disk = any(
+        isinstance(row, dict) and row.get("ParStatus") == "Mounted" for row in rows
+    )
+    if data.usb_disk:
+        data.usb_free = to_gib(usb.get("freeDiskSpace"))
+        data.usb_used = to_percent(usb.get("diskUsagePercent"))
 
 
 def since(uptime: int | None, previous: datetime | None) -> datetime | None:
@@ -117,6 +180,7 @@ def parse(raw: dict[str, Any], previous: RouterData | None) -> RouterData:
         return raw[tag] if isinstance(raw.get(tag), dict) else {}
 
     info, eth, net = section("sysinfo"), section("ethstatus"), section("home_internet")
+    voip, env = section("voipmodal"), section("startenv")
     ip = str(net.get("IPAddress") or "")
     ip = ip if ip not in ("", "0.0.0.0") else None
     uptime = to_int(net.get("UpTime"))
@@ -134,7 +198,14 @@ def parse(raw: dict[str, Any], previous: RouterData | None) -> RouterData:
         download=to_kbps(net.get("ethrxrate")),
         upload=to_kbps(net.get("ethtxrate")),
         clients=dict(old.clients),
+        # 200 = linea registrata. I numeri di telefono non vengono tenuti.
+        voip_1=str(voip["line1Status"]) == "200" if "line1Status" in voip else None,
+        voip_2=str(voip["line2Status"]) == "200" if "line2Status" in voip else None,
+        firmware=env.get("SoftwareVer") or old.firmware,
+        hardware=env.get("HardwareVer") or old.hardware,
     )
+    _parse_wifi(data, section("networkmap_router"))
+    _parse_usb(data, section("usb_status"))
     now = time.monotonic()
     for tag, wireless in (
         ("networkmap_wiredclients", False),
@@ -196,7 +267,10 @@ class RouterCoordinator(DataUpdateCoordinator[RouterData]):
         if now < self._locked_until:
             raise UpdateFailed("Login bloccato dal router, in attesa")
         try:
-            raw = await self.client.fetch()
+            # La versione serve solo a creare il dispositivo: basta la prima lettura.
+            raw = await self.client.fetch(
+                READ_TAGS if self.data else (*READ_TAGS, "startenv")
+            )
         except RouterAuthError as err:
             # Ferma le letture: altri tentativi bloccherebbero il router.
             raise ConfigEntryAuthFailed(str(err)) from err

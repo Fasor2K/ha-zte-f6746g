@@ -30,5 +30,7 @@ class RouterEntity(CoordinatorEntity[RouterCoordinator]):
             name="Router",
             manufacturer="ZTE",
             model="ZXHN F6746G",
+            sw_version=coordinator.data.firmware,
+            hw_version=coordinator.data.hardware,
             configuration_url=f"https://{entry.data[CONF_HOST]}",
         )

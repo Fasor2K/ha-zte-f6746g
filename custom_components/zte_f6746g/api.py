@@ -22,7 +22,12 @@ READ_TAGS = (
     "home_internet",
     "networkmap_wirelessclients",
     "networkmap_wiredclients",
+    "networkmap_router",
+    "usb_status",
+    "voipmodal",
 )
+# Se mancano (altro firmware, altri permessi) il resto della lettura vale comunque.
+OPTIONAL_TAGS = ("networkmap_router", "usb_status", "voipmodal", "startenv")
 
 
 class RouterError(Exception):
@@ -173,9 +178,16 @@ class RouterClient:
         try:
             result: dict[str, Any] = {}
             for tag in tags:
-                reply = await self._call("vpData", tag)
-                if reply.get("code") != 0:
-                    raise RouterError(f"{tag}: codice {reply.get('code')}")
+                kind = "vpHiddenData" if tag == "startenv" else "vpData"
+                try:
+                    reply = await self._call(kind, tag)
+                    if reply.get("code") != 0:
+                        raise RouterError(f"{tag}: codice {reply.get('code')}")
+                except RouterError:
+                    if tag not in OPTIONAL_TAGS:
+                        raise
+                    result[tag] = None
+                    continue
                 result[tag] = reply.get("data")
             return result
         finally:

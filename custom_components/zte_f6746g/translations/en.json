@@ -37,7 +37,14 @@
   "entity": {
     "binary_sensor": {
       "internet": {"name": "Internet"},
-      "wan_link": {"name": "WAN port"}
+      "wan_link": {"name": "WAN port"},
+      "wifi_24": {"name": "Wi-Fi 2.4 GHz"},
+      "wifi_5": {"name": "Wi-Fi 5 GHz"},
+      "guest_24": {"name": "Guest network 2.4 GHz"},
+      "guest_5": {"name": "Guest network 5 GHz"},
+      "usb_disk": {"name": "USB disk"},
+      "voip_1": {"name": "Phone line 1"},
+      "voip_2": {"name": "Phone line 2"}
     },
     "sensor": {
       "download": {"name": "Download"},
@@ -52,7 +59,13 @@
       "boot": {"name": "Last boot"},
       "internet_since": {"name": "Internet connected since"},
       "external_ip": {"name": "External IP"},
-      "wan_speed": {"name": "WAN port speed"}
+      "wan_speed": {"name": "WAN port speed"},
+      "wifi_24_channel": {"name": "Wi-Fi 2.4 GHz channel"},
+      "wifi_5_channel": {"name": "Wi-Fi 5 GHz channel"},
+      "wifi_24_width": {"name": "Wi-Fi 2.4 GHz channel width"},
+      "wifi_5_width": {"name": "Wi-Fi 5 GHz channel width"},
+      "usb_free": {"name": "USB disk free space"},
+      "usb_used": {"name": "USB disk used"}
     }
   }
 }

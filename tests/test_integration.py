@@ -36,6 +36,21 @@ async def test_all(hass,caplog):
     assert hass.states.get('sensor.router_connected_devices').state=='3'
     assert not [r for r in caplog.records if r.levelno>=30 and 'zte' in r.getMessage() and 'not been tested' not in r.getMessage()],caplog.text
     assert await hass.config_entries.async_unload(e.entry_id)
+def states(hass,e):
+    R=er.async_get(hass); return {r.unique_id.split('_',1)[1]:hass.states.get(r.entity_id).state for r in er.async_entries_for_config_entry(R,e.entry_id) if r.domain!='device_tracker'}
+NEW={'wifi_24':'on','wifi_5':'on','guest_24':'on','guest_5':'off','wifi_24_channel':'1','wifi_5_channel':'36','wifi_24_width':'40','wifi_5_width':'160','usb_disk':'on','usb_free':'382.2','usb_used':'17.9','voip_1':'on','voip_2':'off'}
+async def test_extra(hass):
+    e=await setup(hass); s=states(hass,e); assert {k:s[k] for k in NEW}==NEW and len(s)==28
+    d,=dr.async_entries_for_config_entry(dr.async_get(hass),e.entry_id); assert (d.sw_version,d.hw_version)==('V3.0.10P2N11','ZTEF6746GV3.0')
+    st['tags'].clear(); st['radio']['mainssid'][1]['RadioStatus']='0'; st['radio']['guestssid'][0]['Enable']='0'; st['usb']={'data':[],'diskUsagePercent':'','freeDiskSpace':'','totalCapacity':''}
+    await poll(hass,e); s=states(hass,e)
+    assert 'startenv' not in st['tags'] and e.runtime_data.data.firmware=='V3.0.10P2N11'
+    assert (s['wifi_24'],s['wifi_5'],s['wifi_5_channel'],s['guest_24'],s['usb_disk'],s['usb_free'],s['usb_used'])==('on','off','unknown','off','off','unknown','unknown')
+async def test_missing(hass):
+    # Letture facoltative assenti: il resto funziona. Una obbligatoria assente e' un errore.
+    st['missing']=api.OPTIONAL_TAGS; e=await setup(hass); s=states(hass,e)
+    assert e.state.value=='loaded' and s['cpu']=='36' and s['internet']=='on' and {s[k] for k in NEW}=={'unknown'} and st['logouts']==1
+    st['missing']=('sysinfo',); await poll(hass,e); assert not e.runtime_data.last_update_success and st['logouts']==2
 async def test_presence(hass):
     e=await setup(hass,enable(hass)); s=lambda n:hass.states.get('device_tracker.'+n).state
     assert (s('iphone'),s('vecchio'))==('home','not_home'); print(hass.states.get('device_tracker.iphone'))
@@ -75,8 +90,11 @@ async def test_flow(hass):
     assert e.runtime_data.update_interval.seconds==90 and e.runtime_data.consider_home==300
     r=await I.async_init(D,context={'source':'user'}); r=await I.async_configure(r['flow_id'],DATA); assert r['reason']=='already_configured'
 def test_parse():
-    from custom_components.zte_f6746g.coordinator import to_kbps,parse
+    from custom_components.zte_f6746g.coordinator import to_gib,to_kbps,parse
     assert (to_kbps('0bps'),to_kbps('7.8Kbps'),to_kbps('44.6Kbps'),to_kbps('12.5Mbps'),to_kbps('x'),to_kbps(None))==(0,7.8,44.6,12500,None,None)
+    assert (to_gib('382.2 GB'),to_gib('512 MB'),to_gib('1.5 TB'),to_gib(''),to_gib('1.2.3 GB'),to_gib(None))==(382.2,0.5,1536,None,None,None)
+    p=parse({'networkmap_router':{'mainssid':[None,{'Band':'6GHz','Enable':'1'},{'Band':'5GHz','Enable':'1','RadioStatus':'1','BandWidthInUsed':'Auto'}],'guestssid':''},'usb_status':{'data':None},'voipmodal':[]},None)
+    assert p.wifi_5 and p.wifi_5_channel is p.wifi_5_width is p.guest_5 is p.usb_disk is p.voip_1 is None
     p=parse({'sysinfo':None,'networkmap_wiredclients':{}},None); assert p.cpu is None and p.internet is None and p.wired_count==0
     t=pathlib.Path('custom_components/zte_f6746g/translations'); k=lambda o,p='':{q for a,b in o.items() for q in (k(b,p+a+'.') if isinstance(b,dict) else {p+a})}
     assert k(json.loads((t/'it.json').read_text()))==k(json.loads((t/'en.json').read_text()))
