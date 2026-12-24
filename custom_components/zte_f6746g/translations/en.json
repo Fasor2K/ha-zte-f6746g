@@ -1,0 +1,58 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ZTE F6746G router",
+        "description": "Log out of the router's web page first. Only one login is attempted: the router locks access after three wrong ones.",
+        "data": {"host": "IP address", "username": "Username", "password": "Password"}
+      },
+      "reauth_confirm": {
+        "title": "Router credentials rejected",
+        "description": "Enter the router's current credentials.",
+        "data": {"username": "Username", "password": "Password"}
+      }
+    },
+    "error": {
+      "cannot_connect": "The router does not answer as expected",
+      "invalid_auth": "Wrong username or password. Check them: the router locks access after three errors",
+      "invalid_host": "Enter the router's local IP address",
+      "router_busy": "Someone is using the router's web page. Log out there and try again",
+      "router_locked": "The router has locked logins after too many errors. Wait a few minutes",
+      "unsupported": "This router is not supported"
+    },
+    "abort": {
+      "already_configured": "This router is already configured",
+      "reauth_successful": "Credentials updated",
+      "unique_id_mismatch": "This is a different router"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Router options",
+        "data": {"scan_interval": "Update interval", "consider_home": "Wait before marking a device as away"}
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "internet": {"name": "Internet"},
+      "wan_link": {"name": "WAN port"}
+    },
+    "sensor": {
+      "download": {"name": "Download"},
+      "upload": {"name": "Upload"},
+      "bytes_received": {"name": "Data received"},
+      "bytes_sent": {"name": "Data sent"},
+      "clients": {"name": "Connected devices"},
+      "clients_wireless": {"name": "Wi-Fi devices"},
+      "clients_wired": {"name": "Wired devices"},
+      "cpu": {"name": "CPU"},
+      "memory": {"name": "Memory"},
+      "boot": {"name": "Last boot"},
+      "internet_since": {"name": "Internet connected since"},
+      "external_ip": {"name": "External IP"},
+      "wan_speed": {"name": "WAN port speed"}
+    }
+  }
+}

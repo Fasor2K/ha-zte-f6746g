@@ -1,0 +1,15 @@
+{
+  "domain": "zte_f6746g",
+  "name": "ZTE F6746G Router",
+  "categories": ["computers_network.routers_network"],
+  "codeowners": ["@Fasor2K"],
+  "config_flow": true,
+  "connectivity": ["network"],
+  "documentation": "https://github.com/Fasor2K/ha-zte-f6746g",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Fasor2K/ha-zte-f6746g/issues",
+  "loggers": ["custom_components.zte_f6746g"],
+  "requirements": [],
+  "version": "0.1.1"
+}

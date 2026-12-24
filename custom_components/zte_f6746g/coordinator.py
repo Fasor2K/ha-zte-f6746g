@@ -1,0 +1,223 @@
+"""Lettura periodica del router."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+import logging
+import re
+import time
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_SCAN_INTERVAL
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .api import (
+    RouterAuthError,
+    RouterBusyError,
+    RouterClient,
+    RouterError,
+    RouterLockedError,
+)
+from .const import (
+    BUSY_GRACE,
+    CONF_CONSIDER_HOME,
+    DEFAULT_CONSIDER_HOME,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+type RouterConfigEntry = ConfigEntry[RouterCoordinator]
+
+_RATE = re.compile(r"^\s*([\d.]+)\s*([KMG]?)bps\s*$", re.IGNORECASE)
+_MAC = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
+
+
+@dataclass(slots=True)
+class Client:
+    """Un dispositivo visto dal router."""
+
+    mac: str
+    name: str | None
+    ip: str | None
+    wireless: bool
+    last_seen: float
+
+
+@dataclass(slots=True)
+class RouterData:
+    """Dati normalizzati di una lettura."""
+
+    cpu: int | None = None
+    memory: int | None = None
+    boot: datetime | None = None
+    wan_link: bool | None = None
+    wan_speed: int | None = None
+    bytes_received: int | None = None
+    bytes_sent: int | None = None
+    internet: bool | None = None
+    internet_since: datetime | None = None
+    external_ip: str | None = None
+    download: float | None = None
+    upload: float | None = None
+    wireless_count: int = 0
+    wired_count: int = 0
+    clients: dict[str, Client] = field(default_factory=dict)
+
+
+def to_int(value: Any) -> int | None:
+    """Converte un valore del router in intero."""
+    try:
+        return int(str(value).strip().rstrip("%"))
+    except ValueError:
+        return None
+
+
+def to_kbps(value: Any) -> float | None:
+    """Converte valori come '7.8Kbps' in kbit/s."""
+    if not (match := _RATE.match(str(value))):
+        return None
+    try:
+        number = float(match[1])
+    except ValueError:
+        return None
+    factor = {"": 0.001, "K": 1, "M": 1000, "G": 1_000_000}[match[2].upper()]
+    return round(number * factor, 3)
+
+
+def since(uptime: int | None, previous: datetime | None) -> datetime | None:
+    """Ricava l'istante di avvio, ignorando le oscillazioni di pochi secondi."""
+    if not uptime:
+        return None
+    start = dt_util.utcnow().replace(microsecond=0) - timedelta(seconds=uptime)
+    if previous and abs((start - previous).total_seconds()) < 120:
+        return previous
+    return start
+
+
+def router_mac(raw: dict[str, Any]) -> str | None:
+    """MAC del router, usato come identificativo stabile."""
+    eth = raw.get("ethstatus")
+    mac = format_mac(str(eth.get("MACAddress", ""))) if isinstance(eth, dict) else ""
+    return mac if _MAC.match(mac) else None
+
+
+def parse(raw: dict[str, Any], previous: RouterData | None) -> RouterData:
+    """Normalizza le risposte del router."""
+    old = previous or RouterData()
+
+    def section(tag: str) -> dict[str, Any]:
+        return raw[tag] if isinstance(raw.get(tag), dict) else {}
+
+    info, eth, net = section("sysinfo"), section("ethstatus"), section("home_internet")
+    ip = str(net.get("IPAddress") or "")
+    ip = ip if ip not in ("", "0.0.0.0") else None
+    uptime = to_int(net.get("UpTime"))
+    data = RouterData(
+        cpu=to_int(info.get("CPUUsage")),
+        memory=to_int(info.get("MemoryUsage")),
+        boot=since(to_int(info.get("UpTime")), old.boot),
+        wan_link=eth["Status"] == "Up" if eth.get("Status") else None,
+        wan_speed=to_int(eth.get("LinkSpeed")),
+        bytes_received=to_int(eth.get("BytesReceived")),
+        bytes_sent=to_int(eth.get("BytesSent")),
+        internet=bool(ip and uptime) if net else None,
+        internet_since=since(uptime, old.internet_since),
+        external_ip=ip,
+        download=to_kbps(net.get("ethrxrate")),
+        upload=to_kbps(net.get("ethtxrate")),
+        clients=dict(old.clients),
+    )
+    now = time.monotonic()
+    for tag, wireless in (
+        ("networkmap_wiredclients", False),
+        ("networkmap_wirelessclients", True),
+    ):
+        rows = raw.get(tag)
+        macs = set()
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            mac = format_mac(str(row.get("MACAddress") or ""))
+            if not _MAC.match(mac):
+                continue
+            macs.add(mac)
+            known = old.clients.get(mac)
+            data.clients[mac] = Client(
+                mac=mac,
+                name=row.get("AliasName")
+                or row.get("HostName")
+                or (known.name if known else None),
+                ip=row.get("IPAddress") or None,
+                wireless=wireless,
+                last_seen=now,
+            )
+        if wireless:
+            data.wireless_count = len(macs)
+        else:
+            data.wired_count = len(macs)
+    return data
+
+
+class RouterCoordinator(DataUpdateCoordinator[RouterData]):
+    """Legge il router a intervalli regolari."""
+
+    config_entry: RouterConfigEntry
+
+    def __init__(
+        self, hass: HomeAssistant, entry: RouterConfigEntry, client: RouterClient
+    ) -> None:
+        """Prepara la lettura periodica."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=timedelta(
+                seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+            ),
+        )
+        self.client = client
+        self.consider_home: int = entry.options.get(
+            CONF_CONSIDER_HOME, DEFAULT_CONSIDER_HOME
+        )
+        self._last_success = 0.0
+        self._locked_until = 0.0
+
+    async def _async_update_data(self) -> RouterData:
+        now = time.monotonic()
+        if now < self._locked_until:
+            raise UpdateFailed("Login bloccato dal router, in attesa")
+        try:
+            raw = await self.client.fetch()
+        except RouterAuthError as err:
+            # Ferma le letture: altri tentativi bloccherebbero il router.
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except RouterLockedError as err:
+            self._locked_until = now + err.seconds + 30
+            raise UpdateFailed(str(err)) from err
+        except RouterBusyError as err:
+            if self.data and now - self._last_success < BUSY_GRACE:
+                _LOGGER.debug("Pagina web del router in uso: tengo gli ultimi dati")
+                return self.data
+            raise UpdateFailed(str(err)) from err
+        except RouterError as err:
+            raise UpdateFailed(str(err)) from err
+        # Le assenze si contano dalla lettura precedente riuscita, cosi' una
+        # pausa delle letture non fa sembrare tutti fuori casa.
+        self._last_success = now
+        return parse(raw, self.data)
+
+    def is_home(self, mac: str) -> bool:
+        """Vero se il dispositivo e' in elenco o lo era da poco."""
+        client = self.data.clients.get(mac)
+        return bool(
+            client and self._last_success - client.last_seen <= self.consider_home
+        )

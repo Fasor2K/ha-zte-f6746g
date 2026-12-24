@@ -1,0 +1,98 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Router ZTE F6746G",
+        "description": "Prima fai Logout dalla pagina web del router. Viene fatto un solo tentativo di accesso: dopo tre errori il router blocca il login.",
+        "data": {
+          "host": "Indirizzo IP",
+          "username": "Utente",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Credenziali del router rifiutate",
+        "description": "Inserisci le credenziali attuali del router.",
+        "data": {
+          "username": "Utente",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Il router non risponde come previsto",
+      "invalid_auth": "Utente o password non corretti. Controllali: dopo tre errori il router blocca il login",
+      "invalid_host": "Inserisci l'indirizzo IP locale del router",
+      "router_busy": "Qualcuno sta usando la pagina web del router. Fai Logout e riprova",
+      "router_locked": "Il router ha bloccato il login per troppi errori. Attendi qualche minuto",
+      "unsupported": "Questo router non è supportato"
+    },
+    "abort": {
+      "already_configured": "Questo router è già configurato",
+      "reauth_successful": "Credenziali aggiornate",
+      "unique_id_mismatch": "Questo è un altro router"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opzioni del router",
+        "data": {
+          "scan_interval": "Intervallo di aggiornamento",
+          "consider_home": "Attesa prima di segnare un dispositivo come assente"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "internet": {
+        "name": "Internet"
+      },
+      "wan_link": {
+        "name": "Porta WAN"
+      }
+    },
+    "sensor": {
+      "download": {
+        "name": "Download"
+      },
+      "upload": {
+        "name": "Upload"
+      },
+      "bytes_received": {
+        "name": "Dati ricevuti"
+      },
+      "bytes_sent": {
+        "name": "Dati inviati"
+      },
+      "clients": {
+        "name": "Dispositivi connessi"
+      },
+      "clients_wireless": {
+        "name": "Dispositivi Wi-Fi"
+      },
+      "clients_wired": {
+        "name": "Dispositivi via cavo"
+      },
+      "cpu": {
+        "name": "CPU"
+      },
+      "memory": {
+        "name": "Memoria"
+      },
+      "boot": {
+        "name": "Ultimo avvio"
+      },
+      "internet_since": {
+        "name": "Internet connesso da"
+      },
+      "external_ip": {
+        "name": "IP pubblico"
+      },
+      "wan_speed": {
+        "name": "Velocità porta WAN"
+      }
+    }
+  }
+}
