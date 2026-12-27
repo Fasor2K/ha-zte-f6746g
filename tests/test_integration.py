@@ -1,6 +1,7 @@
-import json,pathlib,pytest
+import asyncio,json,pathlib,pytest
 from datetime import timedelta
 from unittest.mock import patch
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, device_registry as dr
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
@@ -40,7 +41,7 @@ def states(hass,e):
     R=er.async_get(hass); return {r.unique_id.split('_',1)[1]:hass.states.get(r.entity_id).state for r in er.async_entries_for_config_entry(R,e.entry_id) if r.domain!='device_tracker'}
 NEW={'wifi_24':'on','wifi_5':'on','guest_24':'on','guest_5':'off','wifi_24_channel':'1','wifi_5_channel':'36','wifi_24_width':'40','wifi_5_width':'160','usb_disk':'on','usb_free':'382.2','usb_used':'17.9','voip_1':'on','voip_2':'off'}
 async def test_extra(hass):
-    e=await setup(hass); s=states(hass,e); assert {k:s[k] for k in NEW}==NEW and len(s)==28
+    e=await setup(hass); s=states(hass,e); assert {k:s[k] for k in NEW}==NEW and len(s)==30
     d,=dr.async_entries_for_config_entry(dr.async_get(hass),e.entry_id); assert (d.sw_version,d.hw_version)==('V3.0.10P2N11','ZTEF6746GV3.0')
     st['tags'].clear(); st['radio']['mainssid'][1]['RadioStatus']='0'; st['radio']['guestssid'][0]['Enable']='0'; st['usb']={'data':[],'diskUsagePercent':'','freeDiskSpace':'','totalCapacity':''}
     await poll(hass,e); s=states(hass,e)
@@ -89,6 +90,65 @@ async def test_flow(hass):
     r=await hass.config_entries.options.async_configure(r['flow_id'],{'scan_interval':90,'consider_home':300}); await hass.async_block_till_done()
     assert e.runtime_data.update_interval.seconds==90 and e.runtime_data.consider_home==300
     r=await I.async_init(D,context={'source':'user'}); r=await I.async_configure(r['flow_id'],DATA); assert r['reason']=='already_configured'
+def guest(band,on): return ('homeguestwifi',{'IF_ACTION':'Apply','Enable':on,'_InstID':'AP'+band,'_InstID_PSK':'PSK'+band})
+async def call(hass,e,key,service):
+    dom='button' if key=='reboot' else 'switch'; ent=er.async_get(hass).async_get_entity_id(dom,D,f'{e.unique_id}_{key}')
+    await hass.services.async_call(dom,service,{'entity_id':ent},blocking=True); await hass.async_block_till_done()
+@pytest.fixture
+def fast():
+    with patch.object(api,'CONFIRM_DELAY',0): yield
+async def test_guest(hass,fast,caplog):
+    e=await setup(hass); assert states(hass,e)['guest']=='on'
+    # Bande separate: un comando per ciascuna, e solo per quelle da cambiare.
+    await call(hass,e,'guest','turn_off'); assert st['posts']==[guest('2.4GHz','0')] and states(hass,e)['guest']=='off'
+    await call(hass,e,'guest','turn_off'); assert len(st['posts'])==1
+    await call(hass,e,'guest','turn_on'); s=states(hass,e); assert st['posts'][1:]==[guest('2.4GHz','1'),guest('5GHz','1')] and s['guest']==s['guest_24']==s['guest_5']=='on'
+    # Impostazioni comuni: basta il comando sui 2,4 GHz.
+    st['same']='1'; st['posts'].clear(); await call(hass,e,'guest','turn_off'); s=states(hass,e); assert st['posts']==[guest('2.4GHz','0')] and s['guest_5']=='off'
+    # Risposta persa, token scaduto o letture fallite: conta lo stato riletto.
+    for w,lag,srv in (('drop',0,'turn_on'),('late',0,'turn_off'),('ok',0,'turn_on')): st['write']=w; st['lag']=lag; await call(hass,e,'guest',srv); assert states(hass,e)['guest']==srv[5:]
+    assert st['logouts']==st['n'] and not st['sess'] and 'segreta' not in caplog.text
+async def test_guest_lag(hass,fast):
+    e=await setup(hass); O=fake.H.write
+    def w(s,*a): st['lag']=3; O(s,*a)
+    with patch.object(fake.H,'write',w): await call(hass,e,'guest','turn_off')
+    assert len(st['posts'])==1 and states(hass,e)['guest']=='off'
+async def test_guest_errors(hass,fast):
+    e=await setup(hass)
+    for w in ('reject','ignore'):
+        st['write']=w; st['posts'].clear()
+        with pytest.raises(HomeAssistantError) as x: await call(hass,e,'guest','turn_off')
+        assert x.value.translation_key=='command_failed' and len(st['posts'])==1 and states(hass,e)['guest']=='on' and not st['sess']
+    st['write']='ok'; st['posts'].clear()
+    for r in st['radio']['guestssid']: r.update(Enable='0',RadioStatus='0')
+    with pytest.raises(HomeAssistantError): await call(hass,e,'guest','turn_on')
+    st['mode']='busy'
+    with pytest.raises(HomeAssistantError) as x: await call(hass,e,'guest','turn_on')
+    assert x.value.translation_key=='router_busy' and not st['posts'] and st['logouts']==st['n']-1
+async def test_reboot(hass,caplog):
+    e=await setup(hass)
+    await call(hass,e,'reboot','press'); assert st['posts']==[('reboot',{'IF_ACTION':'Restart'})] and not st['sess'] and 'Ultimo avvio' not in caplog.text
+    st['write']='drop'; await call(hass,e,'reboot','press'); assert len(st['posts'])==2 and 'Ultimo avvio' in caplog.text
+    st['write']='reject'
+    with pytest.raises(HomeAssistantError): await call(hass,e,'reboot','press')
+    assert len(st['posts'])==3 and st['logouts']==st['n']
+async def test_command_login_stops(hass):
+    # Dopo un rifiuto o un blocco ne' i comandi ne' le letture ritentano il login.
+    e=await setup(hass); st['mode']='lock'; n=st['n']
+    for _ in range(3):
+        with pytest.raises(HomeAssistantError) as x: await call(hass,e,'reboot','press')
+        assert x.value.translation_key=='router_locked'
+    await poll(hass,e); assert st['n']==n+1
+    st['mode']='ok'; e.runtime_data._locked_until=0; await poll(hass,e); n=st['n']; e.runtime_data.client._password='bad'
+    for _ in range(3):
+        with pytest.raises(HomeAssistantError) as x: await call(hass,e,'reboot','press')
+        assert x.value.translation_key=='invalid_auth'
+    await poll(hass,e); assert st['n']==n+1 and not st['posts']
+    assert len(hass.config_entries.flow.async_progress())==1
+async def test_no_overlap(hass,fast):
+    e=await setup(hass); c=e.runtime_data
+    await asyncio.gather(c.async_refresh(),c.async_command(lambda:c.client.set_guest(False)),c.async_command(c.client.reboot))
+    assert st['overlap']==0 and len(st['posts'])==2 and c.last_update_success
 def test_parse():
     from custom_components.zte_f6746g.coordinator import to_gib,to_kbps,parse
     assert (to_kbps('0bps'),to_kbps('7.8Kbps'),to_kbps('44.6Kbps'),to_kbps('12.5Mbps'),to_kbps('x'),to_kbps(None))==(0,7.8,44.6,12500,None,None)

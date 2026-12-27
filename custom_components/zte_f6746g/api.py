@@ -1,7 +1,8 @@
-"""Client in sola lettura per l'interfaccia web del router ZTE F6746G."""
+"""Client per l'interfaccia web del router ZTE F6746G."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -28,6 +29,9 @@ READ_TAGS = (
 )
 # Se mancano (altro firmware, altri permessi) il resto della lettura vale comunque.
 OPTIONAL_TAGS = ("networkmap_router", "usb_status", "voipmodal", "startenv")
+# Dopo un comando la radio puo' riavviarsi: si rilegge lo stato piu' volte.
+CONFIRM_TRIES = 5
+CONFIRM_DELAY = 3
 
 
 class RouterError(Exception):
@@ -190,5 +194,86 @@ class RouterClient:
                     continue
                 result[tag] = reply.get("data")
             return result
+        finally:
+            await self._logout()
+
+    async def _guest_rows(self) -> list[dict[str, Any]]:
+        """Reti ospiti da comandare. Le righe hanno anche le password: non registrarle."""
+        reply = await self._call("vpData", "homeguestwifi")
+        data = reply.get("data")
+        if reply.get("code") != 0 or not isinstance(data, dict):
+            raise RouterError(f"homeguestwifi: codice {reply.get('code')}")
+        # Con impostazioni comuni la pagina comanda solo la riga a 2,4 GHz.
+        same = str(data.get("SameSetting")) == "1"
+        bands = ("2.4GHz",) if same else ("2.4GHz", "5GHz")
+        rows = data.get("wlanap")
+        rows = [
+            row
+            for row in (rows if isinstance(rows, list) else [])
+            if isinstance(row, dict) and row.get("Band") in bands
+        ]
+        if not rows:
+            raise RouterError("rete ospiti non trovata")
+        return rows
+
+    async def _write_guest(self, row: dict[str, Any], enable: str) -> None:
+        """Invia il comando una volta sola, poi si fida solo dello stato riletto."""
+        ids = {key: row.get(key) for key in ("_InstID", "_InstID_PSK")}
+        if not all(ids.values()):
+            raise RouterError("identificativi della rete ospiti assenti")
+        try:
+            reply = await self._call(
+                "vpData",
+                "homeguestwifi",
+                {"IF_ACTION": "Apply", "Enable": enable, **ids},
+            )
+            code = reply.get("code")
+        except RouterError:
+            code = None  # la radio puo' far cadere la connessione
+        # -1452 puo' arrivare anche se la modifica e' stata applicata.
+        if code not in (0, -1452, None):
+            raise RouterError(f"comando rifiutato ({code})")
+        for _ in range(CONFIRM_TRIES):
+            await asyncio.sleep(CONFIRM_DELAY)
+            try:
+                rows = await self._guest_rows()
+            except RouterError:
+                continue
+            if any(
+                new.get("_InstID") == ids["_InstID"] and str(new.get("Enable")) == enable
+                for new in rows
+            ):
+                return
+        raise RouterError("modifica non confermata dal router")
+
+    async def set_guest(self, on: bool) -> None:
+        """Accende o spegne la rete ospiti, su tutte le bande."""
+        enable = "1" if on else "0"
+        await self._login()
+        try:
+            rows = await self._guest_rows()
+            if on:
+                rows = [row for row in rows if str(row.get("RadioStatus")) != "0"]
+                if not rows:
+                    raise RouterError("il Wi-Fi e' spento")
+            for row in rows:
+                if str(row.get("Enable")) != enable:
+                    await self._write_guest(row, enable)
+        finally:
+            await self._logout()
+
+    async def reboot(self) -> bool:
+        """Riavvia il router. Falso se il comando e' partito senza risposta."""
+        await self._login()
+        try:
+            # Una lettura fornisce il token valido per scrivere.
+            await self._call("vpData", "ethstatus")
+            try:
+                reply = await self._call("vpData", "reboot", {"IF_ACTION": "Restart"})
+            except RouterError:
+                return False  # il router puo' spegnersi prima di rispondere
+            if reply.get("code") != 0:
+                raise RouterError(f"comando rifiutato ({reply.get('code')})")
+            return True
         finally:
             await self._logout()

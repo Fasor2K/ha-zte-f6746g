@@ -74,6 +74,11 @@
         "name": "Linea telefonica 2"
       }
     },
+    "button": {
+      "reboot": {
+        "name": "Riavvia"
+      }
+    },
     "sensor": {
       "download": {
         "name": "Download"
@@ -132,6 +137,25 @@
       "usb_used": {
         "name": "Disco USB usato"
       }
+    },
+    "switch": {
+      "guest": {
+        "name": "Rete ospiti"
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "Il router non ha eseguito il comando: {error}"
+    },
+    "invalid_auth": {
+      "message": "Il router ha rifiutato le credenziali. Aggiornale prima di riprovare"
+    },
+    "router_busy": {
+      "message": "Qualcuno sta usando la pagina web del router. Fai Logout e riprova"
+    },
+    "router_locked": {
+      "message": "Il router ha bloccato il login per troppi errori. Attendi qualche minuto"
     }
   }
 }

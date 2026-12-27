@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
@@ -12,7 +14,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -261,22 +263,58 @@ class RouterCoordinator(DataUpdateCoordinator[RouterData]):
         )
         self._last_success = 0.0
         self._locked_until = 0.0
+        self._auth_failed = False
+        self._session_lock = asyncio.Lock()
+
+    async def _run[T](self, call: Callable[[], Awaitable[T]]) -> T:
+        """Una sessione alla volta, e nessun login dopo un rifiuto o un blocco."""
+        async with self._session_lock:
+            now = time.monotonic()
+            if self._auth_failed:
+                raise RouterAuthError("credenziali gia' rifiutate")
+            if now < self._locked_until:
+                raise RouterLockedError(int(self._locked_until - now) + 1)
+            try:
+                return await call()
+            except RouterAuthError:
+                # Vale fino al ricaricamento, che avviene con le nuove credenziali.
+                self._auth_failed = True
+                raise
+            except RouterLockedError as err:
+                self._locked_until = now + err.seconds + 30
+                raise
+
+    async def async_command[T](self, call: Callable[[], Awaitable[T]]) -> T:
+        """Esegue un comando e ne mostra l'eventuale errore all'utente."""
+        placeholders = None
+        try:
+            return await self._run(call)
+        except RouterError as err:
+            if isinstance(err, RouterAuthError):
+                self.config_entry.async_start_reauth(self.hass)
+                key = "invalid_auth"
+            elif isinstance(err, RouterBusyError):
+                key = "router_busy"
+            elif isinstance(err, RouterLockedError):
+                key = "router_locked"
+            else:
+                key = "command_failed"
+                placeholders = {"error": str(err)}
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key=key,
+                translation_placeholders=placeholders,
+            ) from err
 
     async def _async_update_data(self) -> RouterData:
         now = time.monotonic()
-        if now < self._locked_until:
-            raise UpdateFailed("Login bloccato dal router, in attesa")
         try:
             # La versione serve solo a creare il dispositivo: basta la prima lettura.
-            raw = await self.client.fetch(
-                READ_TAGS if self.data else (*READ_TAGS, "startenv")
-            )
+            tags = READ_TAGS if self.data else (*READ_TAGS, "startenv")
+            raw = await self._run(lambda: self.client.fetch(tags))
         except RouterAuthError as err:
             # Ferma le letture: altri tentativi bloccherebbero il router.
             raise ConfigEntryAuthFailed(str(err)) from err
-        except RouterLockedError as err:
-            self._locked_until = now + err.seconds + 30
-            raise UpdateFailed(str(err)) from err
         except RouterBusyError as err:
             if self.data and now - self._last_success < BUSY_GRACE:
                 _LOGGER.debug("Pagina web del router in uso: tengo gli ultimi dati")

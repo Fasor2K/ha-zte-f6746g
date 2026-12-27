@@ -1,4 +1,4 @@
-"""Integrazione in sola lettura per il router ZTE F6746G."""
+"""Integrazione per il router ZTE F6746G."""
 
 from __future__ import annotations
 
@@ -11,7 +11,13 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from .api import RouterClient
 from .coordinator import RouterConfigEntry, RouterCoordinator
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.DEVICE_TRACKER, Platform.SENSOR]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.DEVICE_TRACKER,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 
 def create_client(

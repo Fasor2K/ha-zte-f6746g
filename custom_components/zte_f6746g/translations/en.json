@@ -46,6 +46,9 @@
       "voip_1": {"name": "Phone line 1"},
       "voip_2": {"name": "Phone line 2"}
     },
+    "button": {
+      "reboot": {"name": "Restart"}
+    },
     "sensor": {
       "download": {"name": "Download"},
       "upload": {"name": "Upload"},
@@ -66,6 +69,15 @@
       "wifi_5_width": {"name": "Wi-Fi 5 GHz channel width"},
       "usb_free": {"name": "USB disk free space"},
       "usb_used": {"name": "USB disk used"}
+    },
+    "switch": {
+      "guest": {"name": "Guest network"}
     }
+  },
+  "exceptions": {
+    "command_failed": {"message": "The router did not carry out the command: {error}"},
+    "invalid_auth": {"message": "The router rejected the credentials. Update them before trying again"},
+    "router_busy": {"message": "Someone is using the router's web page. Log out there and try again"},
+    "router_locked": {"message": "The router has locked logins after too many errors. Wait a few minutes"}
   }
 }
